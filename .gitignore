@@ -1,0 +1,14 @@
+# Machine-specific settings written by the app
+balance_config.json
+
+# Recorded data
+*.csv
+
+# Third-party manufacturer manuals (not covered by this project's licence)
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
