@@ -1,6 +1,10 @@
 # Mettler Toledo AX105 balance logger
 
-Logs weight readings from a Mettler Toledo AX105 balance to CSV (in grams) over RS232, using the MT-SICS protocol. Runs on Windows and Linux.
+Works with a Mettler Toledo AX105 balance over RS232, using the MT-SICS protocol. Runs on Windows and Linux. A start-up menu offers the available applications, each of which is a [plugin](#writing-a-plugin):
+
+- **Timed logger:** logs weight readings to CSV (in grams) at a fixed interval.
+
+It should also work with other balances that speak MT-SICS over RS232, as it only uses basic commands (`I2`, `I4`, `S` and `SI`). Set the app's serial settings to match your balance; menu names and factory settings may differ from those described below.
 
 ## Setup
 
@@ -16,11 +20,17 @@ Logs weight readings from a Mettler Toledo AX105 balance to CSV (in grams) over 
     python balance_logger.py
 
 The app:
-1. Loads `balance_config.json`, if it exists, and asks you to confirm the serial settings.
-2. Pings the balance (`I4` serial number, `I2` type/capacity) and reports the result.
-3. Asks for the reading interval, then whether to stop with Ctrl-C or after a time limit (hours/minutes).
-4. Polls the balance with `SI` (immediate reading), or with `S` (wait for a stable reading) if you choose that.
-5. Writes `timestamp, elapsed_s, weight_g, stable, note` to the CSV after every reading.
+1. Shows a menu of plugins to choose from.
+2. Loads `balance_config.json`, if it exists, and asks you to confirm the serial settings.
+3. Pings the balance (`I4` serial number, `I2` type/capacity) and reports the result.
+4. Runs the plugin you chose.
+
+### Timed logger
+
+1. Asks for the reading interval, then whether to stop with Ctrl-C or after a time limit (hours/minutes).
+2. Polls the balance with `SI` (immediate reading), or with `S` (wait for a stable reading) if you choose that.
+3. Saves to a CSV file named after the plugin and the start time, such as `timed_logger_20260131_142530.csv`. You can add a label: `timed_logger_salt_20260131_142530.csv`.
+4. Writes `timestamp, elapsed_s, weight_g, stable, note` to the CSV after every reading.
 
 Ctrl-C always stops recording cleanly. Errors such as overload or a timeout are logged as rows with a note, and recording continues.
 
@@ -34,6 +44,44 @@ Ctrl-C always stops recording cleanly. Errors such as overload or a timeout are 
 - **Timing:** readings stay on the interval schedule over long runs instead of slowly drifting later. If a reading overruns, the missed slots are skipped.
 - **Linux permissions:** to open the serial port, your user usually has to be in the `dialout` group (`sudo usermod -aG dialout $USER`, then log out and back in).
 - **Testing:** this has been tested against a simulated balance, not yet on a real AX105.
+
+## Writing a plugin
+
+Add a Python file to the `plugins/` folder and it appears in the menu. Files whose names start with `_` are ignored. For example, `plugins/single_reading.py`:
+
+```python
+from balance_app.console import ask_yes_no
+
+NAME = "Single reading"
+DESCRIPTION = "Show one weight"
+DEFAULT_SETTINGS = {"stable_only": True}   # optional
+
+
+def run(ctx):
+    stable = ask_yes_no("Wait for a stable value?", ctx.settings["stable_only"])
+    ctx.settings["stable_only"] = stable
+    ctx.save()
+    status, grams, unit = ctx.balance.read_weight(stable)
+    print(f"{grams:.5f} g")
+```
+
+`run` is called once the balance is connected, and the app closes the connection afterwards. It receives:
+
+- `ctx.balance`: `read_weight()` for the weight in grams, or `command("...")` for any MT-SICS command with a one-line reply. Both raise `BalanceError` (from `balance_app.mtsics`) on problems such as overload or a timeout.
+- `ctx.info`: the balance's `serial` number and, if reported, its `type`.
+- `ctx.ask_output_file()`: asks where to save and returns a CSV path with the plugin's file name and a timestamp in it. Use this for any data your plugin saves, so users can tell files apart.
+- `ctx.config`: settings shared by all plugins, such as `output_dir`.
+- `ctx.settings`: this plugin's own settings, kept in `balance_config.json` when you call `ctx.save()`.
+
+`balance_app.console` has helpers for asking questions. A plugin that fails to load is skipped with a warning.
+
+## Manuals
+
+The manuals are Mettler Toledo's copyright, so they are not included here. Download them from Mettler Toledo:
+
+- [Operating Instructions: AX and MX/UMX Balances](https://www.mt.com/au/en/home/library/operating-instructions/laboratory-weighing/AX_MX_UMX_2xx-3xx.html) (download page)
+- [Reference Manual: MT-SICS Interface Commands for NewClassic Balances](https://www.mt.com/dam/product_organizations/laboratory_weighing/basic_weighing/Products/MT-SICS/MANUALS/en/MT-SICS_NewClassic_en_30014405.pdf) (PDF)
+- [MT-SICS manual for AX/MX/UMX Balances](https://www.mt.com/dam/P5/labtec/phased-out/1-documents/ax-mx-umx-sics-ba-11780417.pdf) (PDF)
 
 ## Licence
 
