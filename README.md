@@ -85,6 +85,10 @@ def run(ctx):
 
 `balance_app.console` has helpers for asking questions, and `KeyReader` for single key presses. A plugin that fails to load is skipped with a warning.
 
+## Testing without a balance
+
+On Linux or macOS, `python tools/fake_balance.py` creates a virtual serial port and answers like a balance. The first weight is 1 g, and each one after that is 1 mg heavier. Leave it running, start the app in another terminal and enter the port it shows, such as `/dev/pts/5`. Press Enter in the fake balance's terminal to act as the balance's print key.
+
 ## Manuals
 
 The manuals are Mettler Toledo's copyright, so they are not included here. Download them from Mettler Toledo:
