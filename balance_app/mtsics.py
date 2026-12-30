@@ -88,20 +88,39 @@ class Balance:
             pass  # not supported by every adapter/driver
         time.sleep(0.2)
         self.ser.reset_input_buffer()
+        self._received = b""  # partial line held by poll_line()
 
     def close(self) -> None:
         if self.ser.is_open:
             self.ser.close()
 
+    def send(self, cmd: str) -> None:
+        """Send a command without waiting for the reply; see poll_line()."""
+        self.ser.write(cmd.encode("ascii") + b"\r\n")  # commands always end CR LF
+        self.ser.flush()
+
+    def poll_line(self) -> str | None:
+        """Return the next line the balance has sent, or None if there isn't one yet."""
+        self._received += self.ser.read(self.ser.in_waiting)
+        raw, eol, rest = self._received.partition(self.eol)
+        if not eol:
+            return None
+        self._received = rest
+        return self._decode(raw)
+
+    @staticmethod
+    def _decode(raw: bytes) -> str:
+        return raw.decode("ascii", errors="replace").strip("\r\n")
+
     def command(self, cmd: str) -> str:
         """Send a command and return the first response line (without EOL)."""
         self.ser.reset_input_buffer()
-        self.ser.write(cmd.encode("ascii") + b"\r\n")  # commands always end CR LF
-        self.ser.flush()
+        self._received = b""
+        self.send(cmd)
         raw = self.ser.read_until(self.eol)
         if not raw.endswith(self.eol):
             raise BalanceError(f"no response to '{cmd}' within {self.timeout} s")
-        line = raw[: -len(self.eol)].decode("ascii", errors="replace").strip("\r\n")
+        line = self._decode(raw)
         if line in ("ES", "ET", "EL"):
             meaning = {"ES": "syntax error", "ET": "transmission error",
                        "EL": "logical error"}[line]
@@ -137,8 +156,11 @@ class Balance:
         Read the weight. Returns (status, value_in_grams, unit_reported).
         status is 'S' (stable) or 'D' (dynamic/unstable).
         """
-        cmd = "S" if stable_only else "SI"
-        resp = self.command(cmd)
+        return self.parse_weight(self.command("S" if stable_only else "SI"))
+
+    @staticmethod
+    def parse_weight(resp: str) -> tuple[str, float, str]:
+        """Parse a weight line from the balance; returns the same as read_weight()."""
         # Expected: "S S     12.3456 g"  (ID, status, 10-char value, unit)
         if not resp.startswith("S "):
             raise BalanceError(f"unexpected reply: {resp!r}")

@@ -3,8 +3,9 @@
 Works with a Mettler Toledo AX105 balance over RS232, using the MT-SICS protocol. Runs on Windows and Linux. A start-up menu offers the available applications, each of which is a [plugin](#writing-a-plugin):
 
 - **Timed logger:** logs weight readings to CSV (in grams) at a fixed interval.
+- **Autologger:** logs a stable weight to CSV each time you press the print key on the balance or the spacebar on the computer.
 
-It should also work with other balances that speak MT-SICS over RS232, as it only uses basic commands (`I2`, `I4`, `S` and `SI`). Set the app's serial settings to match your balance; menu names and factory settings may differ from those described below.
+It should also work with other balances that speak MT-SICS over RS232, as it only uses basic commands (`I2`, `I4`, `S` and `SI`, plus `ST` for the autologger's print key option). Set the app's serial settings to match your balance; menu names and factory settings may differ from those described below.
 
 ## Setup
 
@@ -31,6 +32,15 @@ The app:
 2. Polls the balance with `SI` (immediate reading), or with `S` (wait for a stable reading) if you choose that.
 3. Saves to a CSV file named after the plugin and the start time, such as `timed_logger_20260131_142530.csv`. You can add a label: `timed_logger_salt_20260131_142530.csv`.
 4. Writes `timestamp, elapsed_s, weight_g, stable, note` to the CSV after every reading.
+
+### Autologger
+
+1. Turns on the balance's `ST` function, so that it sends a stable weight whenever its print/transfer key is pressed. If the balance doesn't support this, you can still use the spacebar.
+2. Pressing the spacebar sends `S`, which asks the balance for a weight once it has settled. Further presses are ignored until that reading arrives.
+3. Saves to a file such as `autologger_20260131_142530.csv`, with the columns `timestamp, elapsed_s, weight_g, stable, source, note`. `source` is `balance` or `spacebar`.
+4. Runs until you press Ctrl-C, then turns `ST` off again.
+
+If the print key does nothing, check that "Print key" isn't set to "Off" in the balance's weighing settings.
 
 Ctrl-C always stops recording cleanly. Errors such as overload or a timeout are logged as rows with a note, and recording continues.
 
@@ -67,13 +77,13 @@ def run(ctx):
 
 `run` is called once the balance is connected, and the app closes the connection afterwards. It receives:
 
-- `ctx.balance`: `read_weight()` for the weight in grams, or `command("...")` for any MT-SICS command with a one-line reply. Both raise `BalanceError` (from `balance_app.mtsics`) on problems such as overload or a timeout.
+- `ctx.balance`: `read_weight()` for the weight in grams, or `command("...")` for any MT-SICS command with a one-line reply. To react to readings as they arrive, use `send()`, `poll_line()` and `parse_weight()`, as `plugins/autologger.py` does. Weight and command errors raise `BalanceError` (from `balance_app.mtsics`) for problems such as overload or a timeout.
 - `ctx.info`: the balance's `serial` number and, if reported, its `type`.
 - `ctx.ask_output_file()`: asks where to save and returns a CSV path with the plugin's file name and a timestamp in it. Use this for any data your plugin saves, so users can tell files apart.
 - `ctx.config`: settings shared by all plugins, such as `output_dir`.
 - `ctx.settings`: this plugin's own settings, kept in `balance_config.json` when you call `ctx.save()`.
 
-`balance_app.console` has helpers for asking questions. A plugin that fails to load is skipped with a warning.
+`balance_app.console` has helpers for asking questions, and `KeyReader` for single key presses. A plugin that fails to load is skipped with a warning.
 
 ## Manuals
 

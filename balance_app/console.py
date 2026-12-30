@@ -19,6 +19,17 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 from __future__ import annotations
 
+import os
+import sys
+
+try:
+    import msvcrt            # Windows
+except ImportError:
+    msvcrt = None
+    import select            # Linux
+    import termios
+    import tty
+
 
 def ask(prompt: str, default=None) -> str:
     """Prompt the user; empty input returns the default."""
@@ -52,3 +63,45 @@ def ask_float(prompt: str, default: float, minimum: float = 0.0) -> float:
 def ask_yes_no(prompt: str, default: bool = True) -> bool:
     answer = ask_choice(prompt, ["y", "n"], "y" if default else "n")
     return answer == "y"
+
+
+class KeyReader:
+    """
+    Reads single key presses without waiting for Enter. Use as a context manager:
+
+        with KeyReader() as keys:
+            if keys.get() == " ": ...
+
+    Ctrl-C still raises KeyboardInterrupt.
+    """
+
+    def __enter__(self) -> KeyReader:
+        self._saved = None
+        self.available = sys.stdin.isatty()
+        if self.available and not msvcrt:
+            self._fd = sys.stdin.fileno()
+            self._saved = termios.tcgetattr(self._fd)
+            tty.setcbreak(self._fd)
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        if self._saved is not None:
+            termios.tcsetattr(self._fd, termios.TCSADRAIN, self._saved)
+
+    def get(self) -> str | None:
+        """Return a key that has been pressed, or None. Never waits."""
+        if not self.available:
+            return None
+        if msvcrt:
+            if not msvcrt.kbhit():
+                return None
+            key = msvcrt.getwch()
+            if key == "\x03":
+                raise KeyboardInterrupt
+            if key in ("\x00", "\xe0"):  # arrow/function key: skip its second half
+                msvcrt.getwch()
+                return ""
+            return key
+        if not select.select([self._fd], [], [], 0)[0]:
+            return None
+        return os.read(self._fd, 1).decode("ascii", errors="replace") or None
